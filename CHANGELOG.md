@@ -1,5 +1,11 @@
 # Changelog
 
+## eVodnik Local 0.2.6 / Gateway 0.4.5
+
+- Opravena automatická detekce Gateway doplňku instalovaného z GitHub
+  repozitáře. Integrace nyní podporuje interní DNS jména Supervisoru s
+  hash prefixem i původní lokální instalaci.
+
 ## eVodnik Local 0.2.5 / Gateway 0.4.5
 
 - Keep calendars available when a persisted schedule contains an erased or

@@ -11,10 +11,16 @@ DEFAULT_SCAN_INTERVAL = timedelta(seconds=10)
 CONF_LEGACY_ENTITY_ID = "legacy_entity_id"
 
 AUTO_DISCOVERY_HOSTS = (
+    # Home Assistant Supervisor prefixes GitHub add-ons with the first eight
+    # characters of SHA-1(repository URL).  Keep the common URL spellings so
+    # the integration works without asking the user for an internal hostname.
+    "fef1937e-evodnik-gateway",
+    "dfde3872-evodnik-gateway",
+    "671ca230-evodnik-gateway",
     "local-evodnik-gateway",
-    "127.0.0.1",
     "local_evodnik_gateway",
     "evodnik-gateway",
+    "127.0.0.1",
 )
 
 PLATFORMS = ["binary_sensor", "sensor", "select", "button", "calendar", "datetime", "number"]
