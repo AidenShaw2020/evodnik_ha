@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Připojení k eVodnik Gateway",
+        "description": "Integrace automaticky vyhledá eVodnik Gateway v interní síti Home Assistantu. Nezadává se IP adresa ani přístupový token."
+      }
+    },
+    "error": {
+      "cannot_connect": "Interní eVodnik Gateway nebyla nalezena. Zkontrolujte, že doplněk běží, a zkuste to znovu."
+    },
+    "abort": {
+      "already_configured": "Tato gateway je již nakonfigurována."
+    }
+  }
+}

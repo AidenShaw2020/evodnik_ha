@@ -1,0 +1,40 @@
+name: Hlášení chyby
+description: Nahlaste problém s gateway nebo integrací eVodnik Local.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Před odesláním odstraňte z logů hesla, tokeny, veřejné IP adresy a další citlivé údaje.
+  - type: input
+    id: ha_version
+    attributes:
+      label: Verze Home Assistantu
+    validations:
+      required: true
+  - type: input
+    id: gateway_version
+    attributes:
+      label: Verze eVodnik Gateway
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Verze eVodnik Local
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Popis problému a postup reprodukce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevantní logy
+      render: shell
+

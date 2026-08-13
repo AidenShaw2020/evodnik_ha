@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to eVodnik Gateway",
+        "description": "The integration automatically finds eVodnik Gateway on Home Assistant's internal network. No IP address or access token is required."
+      }
+    },
+    "error": {
+      "cannot_connect": "The internal eVodnik Gateway was not found. Check that the add-on is running and try again."
+    },
+    "abort": {
+      "already_configured": "This gateway is already configured."
+    }
+  }
+}

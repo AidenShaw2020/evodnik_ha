@@ -1,0 +1,31 @@
+configuration:
+  cloud_enabled:
+    name: Forward traffic to the official cloud
+    description: Keep the official cloud available alongside the local integration.
+  cloud_host:
+    name: Official cloud server
+    description: Destination host of the transparent TCP proxy.
+  cloud_port:
+    name: Official cloud port
+    description: Destination TCP port of the transparent proxy.
+  log_payloads:
+    name: Store frame payloads
+    description: Write hexadecimal traffic to the diagnostic log.
+  log_max_mb:
+    name: Maximum log size
+    description: Size of one log file before rotation in MB.
+  recent_chunks:
+    name: Recent record count
+    description: Number of frames retained in memory for the diagnostic API.
+  control_enabled:
+    name: Enable local control
+    description: Allow verified local commands from the Home Assistant integration.
+  experimental_writes:
+    name: Enable experimental writes
+    description: Allow schedules, temporary modes and advanced parameters.
+  command_timeout_seconds:
+    name: Command timeout
+    description: Seconds to wait for the device acknowledgement.
+network:
+  10062/tcp: TCP server for the eVodnik device
+

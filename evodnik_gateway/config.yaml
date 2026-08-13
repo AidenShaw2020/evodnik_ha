@@ -1,0 +1,41 @@
+name: "eVodnik Gateway"
+description: "Local TCP gateway, optional cloud proxy and guarded API for eVodnik"
+version: "0.4.4"
+slug: "evodnik_gateway"
+url: "https://github.com/AidenShaw2020/evodnik_ha"
+init: false
+startup: services
+boot: auto
+arch:
+  - aarch64
+  - amd64
+  - armhf
+  - armv7
+  - i386
+ports:
+  10062/tcp: 10062
+ports_description:
+  10062/tcp: "eVodnik device TCP endpoint"
+map:
+  - type: addon_config
+    read_only: false
+options:
+  cloud_enabled: true
+  cloud_host: "servis.evodnik.cz"
+  cloud_port: 10062
+  log_payloads: true
+  log_max_mb: 25
+  recent_chunks: 200
+  control_enabled: false
+  experimental_writes: false
+  command_timeout_seconds: 3
+schema:
+  cloud_enabled: bool
+  cloud_host: str
+  cloud_port: port
+  log_payloads: bool
+  log_max_mb: "int(1,500)"
+  recent_chunks: "int(10,2000)"
+  control_enabled: bool
+  experimental_writes: bool
+  command_timeout_seconds: "int(1,10)"

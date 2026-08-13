@@ -1,0 +1,31 @@
+configuration:
+  cloud_enabled:
+    name: Předávat provoz do oficiálního cloudu
+    description: Zachová oficiální cloud souběžně s lokální integrací.
+  cloud_host:
+    name: Server oficiálního cloudu
+    description: Cílový server transparentní TCP proxy.
+  cloud_port:
+    name: Port oficiálního cloudu
+    description: Cílový TCP port transparentní proxy.
+  log_payloads:
+    name: Ukládat obsah rámců
+    description: Zapíše hexadecimální provoz do diagnostického logu.
+  log_max_mb:
+    name: Maximální velikost logu
+    description: Velikost jednoho logu před rotací v MB.
+  recent_chunks:
+    name: Počet posledních záznamů
+    description: Počet rámců uchovaných v paměti pro diagnostické API.
+  control_enabled:
+    name: Povolit lokální ovládání
+    description: Povolí ověřené lokální příkazy z integrace Home Assistantu.
+  experimental_writes:
+    name: Povolit experimentální zápisy
+    description: Povolí plány, dočasné režimy a pokročilé parametry.
+  command_timeout_seconds:
+    name: Časový limit příkazu
+    description: Počet sekund čekání na potvrzení zařízení.
+network:
+  10062/tcp: TCP server pro zařízení eVodnik
+
