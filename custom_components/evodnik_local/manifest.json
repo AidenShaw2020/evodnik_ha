@@ -4,10 +4,10 @@
   "codeowners": ["@AidenShaw2020"],
   "config_flow": true,
   "documentation": "https://github.com/AidenShaw2020/evodnik_ha#readme",
-  "issue_tracker": "https://github.com/AidenShaw2020/evodnik_ha/issues",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "single_config_entry": true,
+  "issue_tracker": "https://github.com/AidenShaw2020/evodnik_ha/issues",
   "requirements": [],
+  "single_config_entry": true,
   "version": "0.2.5"
 }
