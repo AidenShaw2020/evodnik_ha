@@ -1,5 +1,14 @@
 # Changelog
 
+## eVodnik Local 0.2.8 / Gateway 0.4.6
+
+- Týdenní plány a dočasné režimy mají nové jednoznačné identity skutečných
+  `calendar.*` entit, takže Home Assistant aktivuje panel Kalendář.
+- Staré osiřelé read-only senzory `Plán ...` se při načtení integrace bezpečně
+  odstraní a existující kalendáře se migrují bez ztráty nastavení.
+- Kalendáře Vyšší spotřeba a Jedete na dovolenou podporují vytváření, úpravu a
+  mazání intervalů z rozhraní Home Assistantu.
+
 ## eVodnik Local 0.2.7 / Gateway 0.4.6
 
 - Opraveno předčasné mazání právě vytvářených kalendářových entit.

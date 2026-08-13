@@ -70,7 +70,6 @@ async def async_setup_entry(
         for flowmeter in (1, 2):
             for day in DAY_NAMES:
                 entities.append(EvodnikDailyLimitSensor(coordinator, flowmeter, day))
-        entities.extend(EvodnikScheduleSensor(coordinator, day) for day in DAY_NAMES)
     async_add_entities(entities)
 
 

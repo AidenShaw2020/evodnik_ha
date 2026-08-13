@@ -105,7 +105,7 @@ class EvodnikScheduleCalendar(EvodnikEntity, CalendarEntity):
 
     _attr_icon = "mdi:calendar-clock"
     def __init__(self, coordinator: EvodnikCoordinator, day: str) -> None:
-        super().__init__(coordinator, f"schedule_{day}")
+        super().__init__(coordinator, f"editable_schedule_{day}")
         self._day = day
         self._weekday = DAY_NAMES.index(day)
         self._attr_name = f"Plán {DAY_LABELS[day]}"
@@ -246,7 +246,7 @@ class EvodnikIntervalCalendar(EvodnikEntity, CalendarEntity):
     """Editable finite intervals for higher-consumption and vacation modes."""
 
     def __init__(self, coordinator: EvodnikCoordinator, kind: str) -> None:
-        super().__init__(coordinator, kind)
+        super().__init__(coordinator, f"editable_{kind}")
         self._kind = kind
         if kind == "higher_consumption":
             self._attr_name = "Vyšší spotřeba"

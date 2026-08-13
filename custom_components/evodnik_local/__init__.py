@@ -17,6 +17,7 @@ from .api import EvodnikApi, EvodnikApiError
 from .const import (
     AUTO_DISCOVERY_HOSTS,
     CONF_LEGACY_ENTITY_ID,
+    DAY_NAMES,
     DEFAULT_PORT,
     DOMAIN,
 )
@@ -85,6 +86,55 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # duplicate "integration no longer provides this entity" items.  Active
     # entity IDs and their registry customizations are retained unchanged.
     registry = er.async_get(hass)
+
+    # Schedule summaries used to be exposed as read-only sensor entities while
+    # editable calendars used the same key in another entity domain.  Clean up
+    # those obsolete sensors and migrate any already registered calendars to
+    # explicit calendar-only unique IDs before the platforms are forwarded.
+    calendar_unique_id_migrations: dict[str, str] = {}
+    obsolete_schedule_sensor_ids: set[str] = set()
+    for coordinator in coordinators:
+        prefix = coordinator.entity_id
+        for day in DAY_NAMES:
+            old_unique_id = f"{prefix}_schedule_{day}"
+            calendar_unique_id_migrations[old_unique_id] = (
+                f"{prefix}_editable_schedule_{day}"
+            )
+            obsolete_schedule_sensor_ids.add(old_unique_id)
+        calendar_unique_id_migrations[f"{prefix}_higher_consumption"] = (
+            f"{prefix}_editable_higher_consumption"
+        )
+        calendar_unique_id_migrations[f"{prefix}_vacation"] = (
+            f"{prefix}_editable_vacation"
+        )
+
+    for registry_entry in er.async_entries_for_config_entry(
+        registry, entry.entry_id
+    ):
+        if (
+            registry_entry.entity_id.startswith("sensor.")
+            and registry_entry.unique_id in obsolete_schedule_sensor_ids
+        ):
+            registry.async_remove(registry_entry.entity_id)
+            continue
+        if (
+            registry_entry.entity_id.startswith("calendar.")
+            and (
+                new_unique_id := calendar_unique_id_migrations.get(
+                    registry_entry.unique_id
+                )
+            )
+        ):
+            existing_entity_id = registry.async_get_entity_id(
+                Platform.CALENDAR, DOMAIN, new_unique_id
+            )
+            if existing_entity_id and existing_entity_id != registry_entry.entity_id:
+                registry.async_remove(registry_entry.entity_id)
+            else:
+                registry.async_update_entity(
+                    registry_entry.entity_id, new_unique_id=new_unique_id
+                )
+
     active_prefixes = tuple(f"{item.entity_id}_" for item in coordinators)
     for registry_entry in er.async_entries_for_config_entry(
         registry, entry.entry_id
