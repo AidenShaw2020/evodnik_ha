@@ -22,6 +22,7 @@ class EvodnikEntity(CoordinatorEntity[EvodnikCoordinator]):
     def device_info(self) -> DeviceInfo:
         return DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.entity_id)},
+            configuration_url="homeassistant://navigate/calendar",
             name=f"eVodník {self.coordinator.device_id}",
             manufacturer="Unisavers s.r.o.",
             model="eVodník HSP47",

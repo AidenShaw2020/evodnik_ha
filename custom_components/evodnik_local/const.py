@@ -23,7 +23,7 @@ AUTO_DISCOVERY_HOSTS = (
     "127.0.0.1",
 )
 
-PLATFORMS = ["binary_sensor", "sensor", "select", "button", "calendar", "datetime", "number"]
+PLATFORMS = ["binary_sensor", "sensor", "select", "button", "calendar", "number"]
 
 DAY_NAMES = (
     "monday",

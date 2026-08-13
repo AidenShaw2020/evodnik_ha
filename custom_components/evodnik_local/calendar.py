@@ -39,6 +39,7 @@ async def async_setup_entry(
             (
                 EvodnikIntervalCalendar(coordinator, "higher_consumption"),
                 EvodnikIntervalCalendar(coordinator, "vacation"),
+                EvodnikSimulationCalendar(coordinator),
             )
         )
     async_add_entities(entities)
@@ -385,6 +386,134 @@ class EvodnikIntervalCalendar(EvodnikEntity, CalendarEntity):
         except (IndexError, ValueError) as err:
             raise HomeAssistantError("Interval již neexistuje") from err
         await self._write(intervals)
+
+
+class EvodnikSimulationCalendar(EvodnikEntity, CalendarEntity):
+    """Expose the immediate simulation mode as one editable calendar event."""
+
+    _attr_name = "Simulační režim"
+    _attr_icon = "mdi:sine-wave"
+
+    def __init__(self, coordinator: EvodnikCoordinator) -> None:
+        super().__init__(coordinator, "editable_simulation")
+        self._observed_expiry: int | None = None
+        self._observed_start: datetime | None = None
+
+    @property
+    def supported_features(self) -> int:
+        return (
+            CRUD_FEATURES
+            if self.coordinator.controls_available
+            and self.coordinator.schema.get("experimental_writes")
+            else 0
+        )
+
+    def _expiry(self) -> int | None:
+        register = self.coordinator.shadow.get("registers", {}).get(
+            "0x00000050", {}
+        )
+        try:
+            data = bytes.fromhex(register.get("data_hex", ""))
+        except (TypeError, ValueError):
+            return None
+        if len(data) != 4:
+            return None
+        value = int.from_bytes(data, "little")
+        return value or None
+
+    def _calendar_event(self) -> CalendarEvent | None:
+        expiry = self._expiry()
+        if expiry is None:
+            self._observed_expiry = None
+            self._observed_start = None
+            return None
+        try:
+            end = _from_device_epoch(expiry)
+        except (OSError, OverflowError, ValueError):
+            return None
+        now = dt_util.now()
+        if end <= now:
+            self._observed_expiry = None
+            self._observed_start = None
+            return None
+        if expiry != self._observed_expiry or self._observed_start is None:
+            self._observed_expiry = expiry
+            self._observed_start = now
+        return CalendarEvent(
+            start=self._observed_start,
+            end=end,
+            summary="Simulační režim",
+            description=(
+                "Simulační režim se aktivuje ihned po uložení události; "
+                "rozhodující je čas konce."
+            ),
+            uid="simulation:0",
+        )
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        return self._calendar_event()
+
+    async def async_get_events(
+        self, hass: HomeAssistant, start_date: datetime, end_date: datetime
+    ) -> list[CalendarEvent]:
+        event = self._calendar_event()
+        if event is None or event.end <= start_date or event.start >= end_date:
+            return []
+        return [event]
+
+    def _expiry_from_event(self, event: dict[str, Any]) -> tuple[int, datetime]:
+        start = _local_datetime(event["start"])
+        end = _local_datetime(event["end"])
+        now = dt_util.now()
+        if start > now + timedelta(minutes=5):
+            raise HomeAssistantError(
+                "Simulační režim se spouští ihned; nastavte začátek na aktuální čas"
+            )
+        if end <= now:
+            raise HomeAssistantError(
+                "Konec simulačního režimu musí být v budoucnosti"
+            )
+        return _device_epoch(end), now
+
+    async def _write_expiry(self, expiry: int, start: datetime | None) -> None:
+        try:
+            await self.coordinator.async_execute(
+                self.coordinator.api.async_set_simulation_until(
+                    expiry, self.coordinator.device_id
+                )
+            )
+        except EvodnikApiError as err:
+            raise HomeAssistantError(f"Nastavení simulace selhalo: {err}") from err
+        self._observed_expiry = expiry or None
+        self._observed_start = start if expiry else None
+        self.async_update_event_listeners()
+
+    async def async_create_event(self, **kwargs: Any) -> None:
+        expiry, start = self._expiry_from_event(kwargs)
+        await self._write_expiry(expiry, start)
+
+    async def async_delete_event(
+        self,
+        uid: str,
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        if uid != "simulation:0":
+            raise HomeAssistantError("Událost simulačního režimu již neexistuje")
+        await self._write_expiry(0, None)
+
+    async def async_update_event(
+        self,
+        uid: str,
+        event: dict[str, Any],
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        if uid != "simulation:0":
+            raise HomeAssistantError("Událost simulačního režimu již neexistuje")
+        expiry, start = self._expiry_from_event(event)
+        await self._write_expiry(expiry, start)
 
     async def async_update_event(
         self,

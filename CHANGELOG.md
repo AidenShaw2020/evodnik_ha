@@ -1,5 +1,13 @@
 # Changelog
 
+## eVodnik Local 0.2.9 / Gateway 0.4.6
+
+- Odkaz `Navštívit` na kartě zařízení vede přímo do interního panelu Kalendář
+  Home Assistantu.
+- Simulační režim je nově editovatelný kalendář. Vytvoření události jej okamžitě
+  aktivuje do času konce; smazání události jej ukončí.
+- Původní samostatná `datetime` entita simulačního režimu se při migraci odstraní.
+
 ## eVodnik Local 0.2.8 / Gateway 0.4.6
 
 - Týdenní plány a dočasné režimy mají nové jednoznačné identity skutečných

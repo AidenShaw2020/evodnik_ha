@@ -29,7 +29,6 @@ PLATFORMS = [
     Platform.SELECT,
     Platform.BUTTON,
     Platform.CALENDAR,
-    Platform.DATETIME,
     Platform.NUMBER,
 ]
 
@@ -93,8 +92,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # explicit calendar-only unique IDs before the platforms are forwarded.
     calendar_unique_id_migrations: dict[str, str] = {}
     obsolete_schedule_sensor_ids: set[str] = set()
+    obsolete_simulation_datetime_ids: set[str] = set()
     for coordinator in coordinators:
         prefix = coordinator.entity_id
+        obsolete_simulation_datetime_ids.add(f"{prefix}_simulation_until")
         for day in DAY_NAMES:
             old_unique_id = f"{prefix}_schedule_{day}"
             calendar_unique_id_migrations[old_unique_id] = (
@@ -111,6 +112,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     for registry_entry in er.async_entries_for_config_entry(
         registry, entry.entry_id
     ):
+        if (
+            registry_entry.entity_id.startswith("datetime.")
+            and registry_entry.unique_id in obsolete_simulation_datetime_ids
+        ):
+            registry.async_remove(registry_entry.entity_id)
+            continue
         if (
             registry_entry.entity_id.startswith("sensor.")
             and registry_entry.unique_id in obsolete_schedule_sensor_ids

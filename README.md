@@ -8,7 +8,7 @@ skládá ze dvou částí:
 - **eVodnik Gateway 0.4.6** – Home Assistant add-on, který přijímá TCP spojení
   zařízení, lokálně dekóduje telemetrii a volitelně transparentně předává provoz
   do oficiálního cloudu;
-- **eVodnik Local 0.2.8** – vlastní integrace Home Assistantu instalovaná přes
+- **eVodnik Local 0.2.9** – vlastní integrace Home Assistantu instalovaná přes
   HACS, která z gateway vytváří entity, kalendáře a ovládací prvky.
 
 > [!WARNING]
@@ -22,8 +22,9 @@ skládá ze dvou částí:
 - lokální přepnutí automatického, trvale otevřeného a trvale zavřeného režimu;
 - schválení znovuotevření po ochranném uzavření včetně bezpečnostního odpočtu;
 - nastavování denních a časových limitů;
-- kalendáře vyšší spotřeby, dovolené a týdenních plánů;
-- nastavení simulačního režimu a vybraných pokročilých parametrů;
+- kalendáře vyšší spotřeby, dovolené, simulačního režimu a týdenních plánů;
+- přímý odkaz z karty zařízení do panelu Kalendář;
+- nastavení vybraných pokročilých parametrů;
 - perzistentní kumulativní čítač vody vhodný pro dlouhodobé statistiky HA;
 - více eVodniků na jedné gateway;
 - volitelná transparentní proxy do `servis.evodnik.cz:10062`.
@@ -110,7 +111,7 @@ pro možnost návratu bez gateway.
 Hotové archivy jsou v adresáři [`dist`](dist/):
 
 - `evodnik_gateway_addon_0.4.6.zip` – add-on pro ruční instalaci;
-- `evodnik_local_ha_0.2.8.zip` – integrace pro rozbalení do `/config`.
+- `evodnik_local_ha_0.2.9.zip` – integrace pro rozbalení do `/config`.
 
 Kontrolní součty jsou v [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt).
 
