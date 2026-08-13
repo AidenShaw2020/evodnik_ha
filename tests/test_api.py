@@ -157,7 +157,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(manifest["domain"], "evodnik_local")
         self.assertTrue(manifest["config_flow"])
         self.assertEqual(manifest["iot_class"], "local_polling")
-        self.assertEqual(manifest["version"], "0.2.9")
+        self.assertEqual(manifest["version"], "0.2.10")
         self.assertEqual(manifest["integration_type"], "hub")
         self.assertTrue(manifest["single_config_entry"])
         const_source = (root / "const.py").read_text(encoding="utf-8")
@@ -185,10 +185,9 @@ class PackageTests(unittest.TestCase):
         self.assertIn("obsolete_simulation_datetime_ids", init_source)
         self.assertNotIn("Platform.DATETIME", init_source)
         self.assertFalse((root / "datetime.py").exists())
-        self.assertIn(
-            'configuration_url="homeassistant://navigate/calendar"',
-            (root / "entity.py").read_text(encoding="utf-8"),
-        )
+        entity_source = (root / "entity.py").read_text(encoding="utf-8")
+        self.assertIn("get_url(self.coordinator.hass", entity_source)
+        self.assertIn("/calendar", entity_source)
         self.assertNotIn("hass.states.get(registry_entry.entity_id)", (root / "__init__.py").read_text(encoding="utf-8"))
         self.assertIn("EvodnikReopenExpectedSensor", sensor_source)
         self.assertIn("EvodnikPersistentVolumeSensor", sensor_source)

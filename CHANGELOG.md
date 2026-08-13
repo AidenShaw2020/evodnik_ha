@@ -1,5 +1,11 @@
 # Changelog
 
+## eVodnik Local 0.2.10 / Gateway 0.4.6
+
+- Odkaz `Navštívit` používá skutečnou interní URL aktuální instance Home
+  Assistantu a na webu nyní otevře přímo panel Kalendář místo výchozího
+  dashboardu.
+
 ## eVodnik Local 0.2.9 / Gateway 0.4.6
 
 - Odkaz `Navštívit` na kartě zařízení vede přímo do interního panelu Kalendář

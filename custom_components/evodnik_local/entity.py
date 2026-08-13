@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -20,10 +21,16 @@ class EvodnikEntity(CoordinatorEntity[EvodnikCoordinator]):
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.entity_id)},
-            configuration_url="homeassistant://navigate/calendar",
             name=f"eVodník {self.coordinator.device_id}",
             manufacturer="Unisavers s.r.o.",
             model="eVodník HSP47",
         )
+        try:
+            base_url = get_url(self.coordinator.hass, prefer_external=False)
+        except NoURLAvailableError:
+            pass
+        else:
+            info["configuration_url"] = f"{base_url.rstrip('/')}/calendar"
+        return info
