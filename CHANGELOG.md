@@ -1,5 +1,14 @@
 # Changelog
 
+## eVodnik Local 0.2.7 / Gateway 0.4.6
+
+- Opraveno předčasné mazání právě vytvářených kalendářových entit.
+- Integrace při chybějící konfiguraci vyžádá jednorázový read-only
+  snapshot přímo ze zařízení.
+- Gateway umí načíst a perzistentně uložit hlavní konfiguraci,
+  intervaly dočasných režimů a týdenní plány bez závislosti na cloudovém
+  zápisu.
+
 ## eVodnik Local 0.2.6 / Gateway 0.4.5
 
 - Opravena automatická detekce Gateway doplňku instalovaného z GitHub

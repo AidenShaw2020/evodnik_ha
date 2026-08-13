@@ -16,11 +16,13 @@ from gateway import (  # noqa: E402
     FrameExtractor,
     Gateway,
     build_ack,
+    build_register_read,
     build_register_write,
     crc16_x25,
     decode_main_config,
     decode_frame,
     decode_schedule_block,
+    stuff_frame,
     unstuff_frame,
 )
 
@@ -154,6 +156,35 @@ class ProtocolDecoderTest(unittest.TestCase):
         self.assertEqual(decoded["sequence"], 0xE1)
         self.assertEqual(decoded["write_data_hex"], "c0 c1 7d")
 
+    def test_builds_and_decodes_configuration_read(self) -> None:
+        request = build_register_read(0xE2, 0x21, 0x02, 78)
+        decoded_request = decode_frame(request, "gateway_to_device")
+        self.assertTrue(decoded_request["crc_valid"])
+        self.assertEqual(decoded_request["message_type"], "memory_read_request")
+        self.assertEqual(decoded_request["read_address"], 0x02)
+        self.assertEqual(decoded_request["read_length"], 78)
+
+        data = bytearray(78)
+        data[4:6] = (60).to_bytes(2, "big")
+        body = bytes((0xE2, 0x01, 0x21)) + (2).to_bytes(4, "big") + bytes((78,)) + data
+        response = stuff_frame(
+            b"\xc0" + body + crc16_x25(body).to_bytes(2, "big") + b"\xc1"
+        )
+        decoded_response = decode_frame(response, "device_to_cloud")
+        self.assertTrue(decoded_response["crc_valid"])
+        self.assertEqual(decoded_response["message_type"], "memory_read_response")
+        self.assertTrue(decoded_response["read_length_valid"])
+        self.assertEqual(
+            decoded_response["configuration"]["fields"]["zero_flow_timeout_1_seconds"]["value"],
+            60,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            gateway = Gateway(dict(DEFAULTS), Path(temporary))
+            gateway.record_frame("read", "device_to_cloud", response)
+            saved = gateway.shadow["registers"]["0x00000002"]
+            self.assertEqual(saved["source"], "device_read")
+            self.assertEqual(saved["length"], 78)
+
     def test_decodes_main_configuration_and_daily_limits(self) -> None:
         data = bytearray(78)
         values = {
@@ -286,7 +317,7 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         protocol_writer.close()
         await protocol_writer.wait_closed()
         protocol = json.loads(protocol_response.split(b"\r\n\r\n", 1)[1])
-        self.assertEqual(protocol["version"], "0.4.5")
+        self.assertEqual(protocol["version"], "0.4.6")
         self.assertIn(
             "cloud_to_device:0x31",
             protocol["devices"]["127.0.0.1"]["latest_by_command"],

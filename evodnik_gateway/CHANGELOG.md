@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6
+
+- Actively read the main configuration, temporary-mode intervals and weekly
+  schedules from a connected eVodnik when Home Assistant requests a snapshot.
+- Persist read responses in the per-device shadow so configuration values
+  survive restarts without depending on cloud-side writes.
+
 ## 0.4.5
 
 - Merge legacy configuration and schedule records into a partially populated

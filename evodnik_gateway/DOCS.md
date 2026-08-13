@@ -9,6 +9,10 @@ device state for Home Assistant. Local control is disabled by default.
 
 - Device endpoint: `<HOME_ASSISTANT_IP>:10062`
 - Internal Home Assistant API: `http://local-evodnik-gateway:10063/api/v1/`
+
+Gateway can actively refresh its persistent read-only configuration shadow from
+the connected device. Home Assistant requests this once when the main
+configuration or weekly schedules are missing.
 - Upstream: `servis.evodnik.cz:10062`
 
 Allow only the eVodnik device (`<EVODNIK_IP>`) to initiate TCP connections to the

@@ -119,11 +119,32 @@ class EvodnikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.api = api
         self.device_id = device_id
         self.entity_id = entity_id or device_id
+        self._snapshot_attempted = False
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             if self.device_id != "legacy":
                 payload = await self.api.async_device_by_id(self.device_id)
+                shadow = payload.get("shadow", {})
+                if (
+                    not self._snapshot_attempted
+                    and isinstance(shadow, dict)
+                    and (
+                        not shadow.get("main_configuration")
+                        or not shadow.get("schedules")
+                    )
+                ):
+                    self._snapshot_attempted = True
+                    try:
+                        await self.api.async_refresh_snapshot(self.device_id)
+                        payload = await self.api.async_device_by_id(self.device_id)
+                    except EvodnikApiError as err:
+                        # Telemetry remains useful even when an older gateway
+                        # does not yet support active configuration reads.
+                        LOGGER.warning(
+                            "Unable to refresh eVodnik configuration snapshot: %s",
+                            err,
+                        )
                 return {
                     "status": payload.get("status", {}),
                     "device": {

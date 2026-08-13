@@ -118,6 +118,12 @@ class EvodnikApi:
     async def async_approve_open(self, device_id: str | None = None) -> dict[str, Any]:
         return await self.async_control({"action": "approve_open"}, device_id)
 
+    async def async_refresh_snapshot(
+        self, device_id: str | None = None
+    ) -> dict[str, Any]:
+        """Read configuration and schedules from the connected device."""
+        return await self.async_control({"action": "refresh_snapshot"}, device_id)
+
     async def async_set_config_field(
         self, field: str, value: int, device_id: str | None = None
     ) -> dict[str, Any]:

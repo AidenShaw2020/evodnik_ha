@@ -21,7 +21,7 @@ from typing import Any, Deque
 from urllib.parse import parse_qs, urlsplit
 
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 TRUSTED_CONTROL_NETWORKS = tuple(
     ipaddress.ip_network(value)
     for value in ("127.0.0.0/8", "::1/128", "172.30.32.0/23")
@@ -116,6 +116,20 @@ def build_register_write(sequence: int, command: int, address: int, data: bytes)
         raise ValueError("write data is too long")
     parameters = address.to_bytes(4, "big") + bytes((len(data),)) + data
     return build_request(sequence, command, parameters)
+
+
+def build_register_read(sequence: int, command: int, address: int, length: int) -> bytes:
+    """Build a read-only register/block request."""
+
+    if not 0 <= address <= 0xFFFFFFFF:
+        raise ValueError("address must fit in four bytes")
+    if not 1 <= length <= 0xFF:
+        raise ValueError("read length must be 1..255")
+    return build_request(
+        sequence,
+        command,
+        address.to_bytes(4, "big") + bytes((length,)),
+    )
 
 
 def build_ack(sequence: int, command: int) -> bytes:
@@ -418,6 +432,39 @@ def decode_frame(frame: bytes, direction: str) -> dict[str, Any]:
                 decoded["intervals"] = slots
         else:
             decoded["message_type"] = "memory_write_ack"
+
+    elif command in (0x21, 0x51):
+        kind = "memory" if command == 0x21 else "schedule"
+        if len(frame) >= 12:
+            address = int.from_bytes(frame[4:8], "big")
+            length = frame[8]
+            data = frame[9:-3]
+            decoded.update(
+                {
+                    "message_type": f"{kind}_read_request"
+                    if is_request
+                    else f"{kind}_read_response",
+                    "read_address": address,
+                    "read_address_hex": f"0x{address:08x}",
+                    "read_length": length,
+                    "read_data_hex": data.hex(" "),
+                    "read_length_valid": not is_request and length == len(data),
+                }
+            )
+            if not is_request and command == 0x21:
+                if address == 0x02 and len(data) == 78:
+                    decoded["register_name"] = "main_configuration"
+                    decoded["configuration"] = decode_main_config(data)
+                elif address == 0x50 and len(data) == 4:
+                    decoded["register_name"] = "simulation_until"
+                elif address == 0x64 and len(data) == 32:
+                    decoded["register_name"] = "higher_consumption_intervals"
+                elif address == 0x84 and len(data) == 96:
+                    decoded["register_name"] = "vacation_intervals"
+            elif not is_request and command == 0x51:
+                schedule = decode_schedule_block(address, data)
+                if schedule is not None:
+                    decoded["schedule"] = schedule
 
     elif command == 0x30:
         decoded["message_type"] = (
@@ -892,10 +939,10 @@ class Gateway:
             LOGGER.info("Recovered configuration shadow from %d traffic frames", recovered)
 
     def update_shadow_from_frame(self, decoded: dict[str, Any], direction: str) -> None:
-        if direction != "cloud_to_device" or not decoded.get("crc_valid"):
+        if not decoded.get("crc_valid"):
             return
         message_type = decoded.get("message_type")
-        if message_type == "memory_write":
+        if direction == "cloud_to_device" and message_type == "memory_write":
             address = decoded.get("write_address")
             data_hex = decoded.get("write_data_hex")
             if address is None or data_hex is None:
@@ -907,13 +954,46 @@ class Gateway:
                 "register_name": decoded.get("register_name"),
             }
             self.save_shadow()
-        elif message_type == "schedule_write" and decoded.get("schedule"):
+        elif (
+            direction == "cloud_to_device"
+            and message_type == "schedule_write"
+            and decoded.get("schedule")
+        ):
             address = int(decoded["write_address"])
             self.shadow["schedules"][f"0x{address:08x}"] = {
                 "data_hex": decoded["write_data_hex"],
                 "length": decoded["write_length"],
                 "observed_at": utc_now(),
                 "schedule": decoded["schedule"],
+            }
+            self.save_shadow()
+        elif (
+            direction == "device_to_cloud"
+            and message_type == "memory_read_response"
+            and decoded.get("read_length_valid")
+        ):
+            address = int(decoded["read_address"])
+            self.shadow["registers"][f"0x{address:08x}"] = {
+                "data_hex": decoded["read_data_hex"],
+                "length": decoded["read_length"],
+                "observed_at": utc_now(),
+                "register_name": decoded.get("register_name"),
+                "source": "device_read",
+            }
+            self.save_shadow()
+        elif (
+            direction == "device_to_cloud"
+            and message_type == "schedule_read_response"
+            and decoded.get("read_length_valid")
+            and decoded.get("schedule")
+        ):
+            address = int(decoded["read_address"])
+            self.shadow["schedules"][f"0x{address:08x}"] = {
+                "data_hex": decoded["read_data_hex"],
+                "length": decoded["read_length"],
+                "observed_at": utc_now(),
+                "schedule": decoded["schedule"],
+                "source": "device_read",
             }
             self.save_shadow()
 
@@ -1349,6 +1429,84 @@ class Gateway:
             finally:
                 self.pending_commands.pop(key, None)
 
+    async def execute_register_read(
+        self, command: int, address: int, length: int
+    ) -> dict[str, Any]:
+        """Read one device block without forwarding the response to cloud."""
+
+        if self.device_writer is None or self.current_session is None or not self.device_connected:
+            raise ControlError(409, "device_not_connected")
+
+        async with self.command_lock:
+            sequence = self.next_injection_sequence()
+            frame = build_register_read(sequence, command, address, length)
+            key = (command, sequence)
+            future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+            self.pending_commands[key] = future
+            try:
+                async with self.device_write_lock:
+                    if self.device_writer is None:
+                        raise ControlError(409, "device_not_connected")
+                    self.record_frame(self.current_session, "gateway_to_device", frame)
+                    self.record_event(
+                        "local_read_sent",
+                        session=self.current_session,
+                        command=f"0x{command:02x}",
+                        sequence=f"0x{sequence:02x}",
+                        address=f"0x{address:08x}",
+                        length=length,
+                    )
+                    self.device_writer.write(frame)
+                    await self.device_writer.drain()
+                    try:
+                        response = await asyncio.wait_for(
+                            asyncio.shield(future),
+                            timeout=float(self.config["command_timeout_seconds"]),
+                        )
+                    except TimeoutError as err:
+                        raise ControlError(504, "device_read_timeout") from err
+                decoded = response.get("decoded", {})
+                if (
+                    decoded.get("message_type")
+                    not in ("memory_read_response", "schedule_read_response")
+                    or not decoded.get("read_length_valid")
+                ):
+                    raise ControlError(502, "invalid_device_read_response")
+                return {
+                    "ok": True,
+                    "command": f"0x{command:02x}",
+                    "address": f"0x{address:08x}",
+                    "length": length,
+                }
+            finally:
+                self.pending_commands.pop(key, None)
+
+    async def refresh_configuration_snapshot(self) -> dict[str, Any]:
+        """Actively read configuration, mode intervals and weekly schedules."""
+
+        reads: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        memory_blocks = ((0x02, 78), (0x50, 4), (0x64, 32), (0x84, 96))
+        for address, length in memory_blocks:
+            try:
+                reads.append(await self.execute_register_read(0x21, address, length))
+            except ControlError as err:
+                errors.append(
+                    {"command": "0x21", "address": f"0x{address:08x}", "error": err.code}
+                )
+                break
+
+        for page in range(14):
+            address = page * 72
+            try:
+                reads.append(await self.execute_register_read(0x51, address, 72))
+            except ControlError as err:
+                errors.append(
+                    {"command": "0x51", "address": f"0x{address:08x}", "error": err.code}
+                )
+                break
+        return {"ok": bool(reads), "reads": reads, "errors": errors}
+
     def shadow_status(self) -> dict[str, Any]:
         result: dict[str, Any] = {
             "available": bool(self.shadow.get("registers") or self.shadow.get("schedules")),
@@ -1427,6 +1585,9 @@ class Gateway:
             return result
 
         action = payload.get("action")
+        if action == "refresh_snapshot":
+            return await self.refresh_configuration_snapshot()
+
         if action == "set_mode":
             mode = payload.get("mode")
             modes = {"automatic": 0xC7, "permanently_closed": 0xC8, "permanently_open": 0xC9}
@@ -1646,6 +1807,7 @@ class Gateway:
             "actions": {
                 "set_mode": ["automatic", "permanently_closed", "permanently_open"],
                 "approve_open": {},
+                "refresh_snapshot": {"write_tier": "read_only"},
                 "set_config_field": fields,
                 "set_daily_limit": {"days": list(DAY_NAMES), "flowmeters": [1, 2], "step_liters": 10},
                 "set_schedule_day": {"days": list(DAY_NAMES), "maximum_slots": 24, "step_minutes": 10, "write_tier": "experimental"},

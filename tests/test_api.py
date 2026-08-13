@@ -100,6 +100,15 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_refresh_snapshot_targets_one_gateway_device(self) -> None:
+        session = FakeSession([FakeResponse(200, {"ok": True})])
+        api = api_module.EvodnikApi(session, "local-evodnik-gateway", 10063)
+        await api.async_refresh_snapshot("192.0.2.102")
+        self.assertEqual(
+            session.calls[0]["json"],
+            {"action": "refresh_snapshot", "device_id": "192.0.2.102"},
+        )
+
     async def test_reads_multi_device_endpoint(self) -> None:
         session = FakeSession([FakeResponse(200, {"devices": []})])
         api = api_module.EvodnikApi(session, "local-evodnik-gateway", 10063)
@@ -148,7 +157,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(manifest["domain"], "evodnik_local")
         self.assertTrue(manifest["config_flow"])
         self.assertEqual(manifest["iot_class"], "local_polling")
-        self.assertEqual(manifest["version"], "0.2.6")
+        self.assertEqual(manifest["version"], "0.2.7")
         self.assertEqual(manifest["integration_type"], "hub")
         self.assertTrue(manifest["single_config_entry"])
         const_source = (root / "const.py").read_text(encoding="utf-8")
@@ -167,6 +176,7 @@ class PackageTests(unittest.TestCase):
         self.assertIn("async_migrate_entry", init_source)
         self.assertIn("async_entries_for_config_entry", init_source)
         self.assertIn("CalendarEntityFeature.CREATE_EVENT", calendar_source)
+        self.assertNotIn("hass.states.get(registry_entry.entity_id)", (root / "__init__.py").read_text(encoding="utf-8"))
         self.assertIn("EvodnikSimulationUntil", datetime_source)
         self.assertIn("EvodnikReopenExpectedSensor", sensor_source)
         self.assertIn("EvodnikPersistentVolumeSensor", sensor_source)
