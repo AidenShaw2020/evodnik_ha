@@ -72,6 +72,34 @@ def _summary_limits(summary: str, *, second_default: bool = True) -> tuple[int, 
     return first, second
 
 
+def _valid_schedule_slot(slot: Any) -> bool:
+    """Reject erased or partly captured slots before CalendarEntity sees them."""
+
+    if not isinstance(slot, dict):
+        return False
+    try:
+        start_hour, start_minute = (
+            int(value) for value in str(slot["start"]).split(":")
+        )
+        end_hour, end_minute = (
+            int(value) for value in str(slot["end"]).split(":")
+        )
+        int(slot.get("flowmeter_1_limit_liters", 0))
+        int(slot.get("flowmeter_2_limit_liters", 0))
+    except (KeyError, TypeError, ValueError):
+        return False
+    start = start_hour * 60 + start_minute
+    end = end_hour * 60 + end_minute
+    return (
+        0 <= start_hour <= 23
+        and 0 <= start_minute <= 59
+        and 0 <= end_hour <= 24
+        and 0 <= end_minute <= 59
+        and (end_hour != 24 or end_minute == 0)
+        and start < end <= 24 * 60
+    )
+
+
 class EvodnikScheduleCalendar(EvodnikEntity, CalendarEntity):
     """One recurring weekday schedule with up to 24 editable intervals."""
 
@@ -104,7 +132,7 @@ class EvodnikScheduleCalendar(EvodnikEntity, CalendarEntity):
                 pages.append((int(schedule.get("page", 0)), schedule.get("slots", [])))
         result: list[dict[str, Any]] = []
         for _page, slots in sorted(pages):
-            result.extend(dict(slot) for slot in slots if isinstance(slot, dict))
+            result.extend(dict(slot) for slot in slots if _valid_schedule_slot(slot))
         return result
 
     def _event_for(self, day_value: date, index: int, slot: dict[str, Any]) -> CalendarEvent:
@@ -269,6 +297,13 @@ class EvodnikIntervalCalendar(EvodnikEntity, CalendarEntity):
     def _calendar_events(self) -> list[CalendarEvent]:
         events = []
         for index, item in enumerate(self._intervals()):
+            try:
+                start = _from_device_epoch(item["start_epoch"])
+                end = _from_device_epoch(item["end_epoch"])
+            except (KeyError, OSError, OverflowError, ValueError):
+                continue
+            if start >= end:
+                continue
             summary = (
                 f"Dovolená – limit {item['limit_liters']} l"
                 if self._kind == "vacation"
@@ -276,8 +311,8 @@ class EvodnikIntervalCalendar(EvodnikEntity, CalendarEntity):
             )
             events.append(
                 CalendarEvent(
-                    start=_from_device_epoch(item["start_epoch"]),
-                    end=_from_device_epoch(item["end_epoch"]),
+                    start=start,
+                    end=end,
                     summary=summary,
                     description=(
                         "Limit zadejte jako číslo v názvu události."

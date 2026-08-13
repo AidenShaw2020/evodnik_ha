@@ -1,4 +1,4 @@
-# eVodnik Gateway 0.4.4
+# eVodnik Gateway 0.4.5
 
 Multi-device TCP gateway, optional official-cloud proxy per eVodnik, persistent
 per-device configuration shadows and an internal-only Home Assistant API.

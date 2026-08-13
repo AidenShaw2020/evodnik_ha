@@ -1,5 +1,16 @@
 # Changelog
 
+## eVodnik Local 0.2.5 / Gateway 0.4.5
+
+- Keep calendars available when a persisted schedule contains an erased or
+  partially captured slot.
+- Decode the main configuration directly from the raw register as a fallback,
+  restoring experimental and daily-limit values from older gateway shadows.
+- Remove enabled orphaned development entities after all platforms load while
+  retaining every intentionally disabled entity and its customizations.
+- Merge missing legacy configuration and schedule records into an existing
+  per-device shadow without overwriting newer local records.
+
 ## eVodnik Local 0.2.4 / Gateway 0.4.4
 
 - Initial public combined Add-on Store and HACS distribution.
@@ -8,4 +19,3 @@
 - Immediate acknowledged mode state and reopen countdown.
 - Persistent deduplicated cumulative water-consumption counter.
 - Official brand assets from Home Assistant Brands PR #8682.
-

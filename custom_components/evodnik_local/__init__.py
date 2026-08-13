@@ -114,6 +114,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_track_time_interval(hass, _discover_new_devices, timedelta(seconds=30))
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # A few development builds reused the current unique-ID prefix for
+    # entities which were later renamed.  Prefix-only cleanup cannot identify
+    # those ghosts.  Once every platform has finished loading, an enabled
+    # registry row without a state is not provided by this release and can be
+    # removed safely.  Disabled rows are deliberately retained so user choices
+    # and customizations are never lost.
+    for registry_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            registry_entry.platform == DOMAIN
+            and registry_entry.disabled_by is None
+            and hass.states.get(registry_entry.entity_id) is None
+        ):
+            registry.async_remove(registry_entry.entity_id)
     return True
 
 

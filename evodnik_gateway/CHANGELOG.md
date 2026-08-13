@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5
+
+- Merge legacy configuration and schedule records into a partially populated
+  per-device shadow instead of migrating only to a completely empty shadow.
+- Preserve newer per-device records while restoring missing older settings.
+
 ## 0.4.4
 
 - Add a persistent, monotonic water-consumption accumulator derived from unique

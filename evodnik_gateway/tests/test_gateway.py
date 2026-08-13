@@ -286,7 +286,7 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         protocol_writer.close()
         await protocol_writer.wait_closed()
         protocol = json.loads(protocol_response.split(b"\r\n\r\n", 1)[1])
-        self.assertEqual(protocol["version"], "0.4.4")
+        self.assertEqual(protocol["version"], "0.4.5")
         self.assertIn(
             "cloud_to_device:0x31",
             protocol["devices"]["127.0.0.1"]["latest_by_command"],
@@ -624,6 +624,47 @@ class ShadowStateTest(unittest.TestCase):
                 shadow["main_configuration"]["daily_limits_liters"]["flowmeter_1"]["monday"],
                 10,
             )
+
+    def test_legacy_shadow_merges_into_partially_populated_device(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            data_dir = Path(temporary)
+            root = Gateway(dict(DEFAULTS), data_dir)
+            runtime = Gateway(
+                dict(DEFAULTS), data_dir / "devices" / "192.0.2.102", runtime_only=True
+            )
+            root.shadow = {
+                "version": 1,
+                "updated_at": "2026-08-12T18:00:00+00:00",
+                "registers": {
+                    "0x00000002": {
+                        "data_hex": bytes(78).hex(" "),
+                        "observed_at": "2026-08-12T18:00:00+00:00",
+                    }
+                },
+                "schedules": {
+                    "0x00000000": {
+                        "data_hex": bytes([0xFF] * 72).hex(" "),
+                        "observed_at": "2026-08-12T18:00:00+00:00",
+                    }
+                },
+            }
+            runtime.shadow = {
+                "version": 1,
+                "updated_at": "2026-08-12T19:00:00+00:00",
+                "registers": {
+                    "0x0000001a": {
+                        "data_hex": "00 c7",
+                        "observed_at": "2026-08-12T19:00:00+00:00",
+                    }
+                },
+                "schedules": {},
+            }
+
+            self.assertEqual(root.merge_legacy_shadow(runtime), 2)
+            self.assertIn("0x00000002", runtime.shadow["registers"])
+            self.assertIn("0x0000001a", runtime.shadow["registers"])
+            self.assertIn("0x00000000", runtime.shadow["schedules"])
+            self.assertEqual(root.merge_legacy_shadow(runtime), 0)
 
     def test_shadow_is_recovered_from_021_traffic_log(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

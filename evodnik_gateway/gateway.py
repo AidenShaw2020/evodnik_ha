@@ -21,7 +21,7 @@ from typing import Any, Deque
 from urllib.parse import parse_qs, urlsplit
 
 
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 TRUSTED_CONTROL_NETWORKS = tuple(
     ipaddress.ip_network(value)
     for value in ("127.0.0.0/8", "::1/128", "172.30.32.0/23")
@@ -656,6 +656,49 @@ class Gateway:
         )
         temporary.replace(self.shadow_path)
 
+    def merge_legacy_shadow(self, runtime: "Gateway") -> int:
+        """Merge the pre-multi-device shadow into the first connected device.
+
+        Older releases stored all observed registers at the add-on root.  A
+        device shadow may already contain a recent mode write, so requiring it
+        to be completely empty would discard the older main configuration and
+        schedules.  Merge each record independently and retain the newest copy.
+        """
+
+        if self.runtime_only or self.legacy_shadow_claimed:
+            return 0
+        if not self.shadow.get("registers") and not self.shadow.get("schedules"):
+            return 0
+
+        merged = 0
+        for section in ("registers", "schedules"):
+            source = self.shadow.get(section, {})
+            target = runtime.shadow.setdefault(section, {})
+            if not isinstance(source, dict) or not isinstance(target, dict):
+                continue
+            for key, candidate in source.items():
+                current = target.get(key)
+                candidate_time = (
+                    str(candidate.get("observed_at", ""))
+                    if isinstance(candidate, dict)
+                    else ""
+                )
+                current_time = (
+                    str(current.get("observed_at", ""))
+                    if isinstance(current, dict)
+                    else ""
+                )
+                if current is None or (
+                    candidate_time and candidate_time > current_time
+                ):
+                    target[key] = json.loads(json.dumps(candidate))
+                    merged += 1
+
+        self.legacy_shadow_claimed = True
+        if merged:
+            runtime.save_shadow()
+        return merged
+
     def load_consumption(self) -> dict[str, Any]:
         """Load the gateway-derived monotonic water counter."""
 
@@ -1051,17 +1094,12 @@ class Gateway:
             device_dir = self.data_dir / "devices" / device_id
             device_dir.mkdir(parents=True, exist_ok=True)
             runtime = Gateway(self.config, device_dir, runtime_only=True)
-            if (
-                not runtime.shadow.get("registers")
-                and not runtime.shadow.get("schedules")
-                and not self.legacy_shadow_claimed
-                and (self.shadow.get("registers") or self.shadow.get("schedules"))
-            ):
-                runtime.shadow = json.loads(json.dumps(self.shadow))
-                runtime.save_shadow()
-                self.legacy_shadow_claimed = True
-                LOGGER.info("Migrated legacy shadow to device %s", device_id)
             self.devices[device_id] = runtime
+        merged = self.merge_legacy_shadow(runtime)
+        if merged:
+            LOGGER.info(
+                "Merged %d legacy shadow records into device %s", merged, device_id
+            )
         await runtime._handle_device_session(reader, writer)
 
     async def _handle_device_session(
