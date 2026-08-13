@@ -156,6 +156,13 @@ class ProtocolDecoderTest(unittest.TestCase):
         self.assertEqual(decoded["sequence"], 0xE1)
         self.assertEqual(decoded["write_data_hex"], "c0 c1 7d")
 
+    def test_decodes_open_approval_command_write(self) -> None:
+        frame = build_register_write(0x8A, 0x30, 0x40, b"\x00")
+        decoded = decode_frame(frame, "cloud_to_device")
+        self.assertEqual(decoded["message_type"], "command_write_request")
+        self.assertEqual(decoded["write_address"], 0x40)
+        self.assertTrue(decoded["write_length_valid"])
+
     def test_builds_and_decodes_configuration_read(self) -> None:
         request = build_register_read(0xE2, 0x21, 0x02, 78)
         decoded_request = decode_frame(request, "gateway_to_device")
@@ -317,7 +324,7 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         protocol_writer.close()
         await protocol_writer.wait_closed()
         protocol = json.loads(protocol_response.split(b"\r\n\r\n", 1)[1])
-        self.assertEqual(protocol["version"], "0.4.6")
+        self.assertEqual(protocol["version"], "0.4.7")
         self.assertIn(
             "cloud_to_device:0x31",
             protocol["devices"]["127.0.0.1"]["latest_by_command"],
@@ -371,6 +378,29 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await writer_1.wait_closed()
         await writer_2.wait_closed()
 
+    async def test_new_connection_replaces_stale_session_from_same_device(self) -> None:
+        _reader_1, writer_1 = await asyncio.open_connection(
+            "127.0.0.1", self.gateway.listen_port, local_addr=("127.0.0.2", 0)
+        )
+        await asyncio.sleep(0.05)
+        runtime = self.gateway.devices["127.0.0.2"]
+        first_session = runtime.current_session
+        first_server_writer = runtime.device_writer
+
+        _reader_2, writer_2 = await asyncio.open_connection(
+            "127.0.0.1", self.gateway.listen_port, local_addr=("127.0.0.2", 0)
+        )
+        await asyncio.sleep(0.1)
+
+        self.assertTrue(runtime.device_connected)
+        self.assertNotEqual(runtime.current_session, first_session)
+        self.assertIsNot(runtime.device_writer, first_server_writer)
+
+        writer_1.close()
+        writer_2.close()
+        await writer_1.wait_closed()
+        await writer_2.wait_closed()
+
     async def test_control_is_routed_to_requested_device(self) -> None:
         reader_1, writer_1 = await asyncio.open_connection(
             "127.0.0.1", self.gateway.listen_port, local_addr=("127.0.0.1", 0)
@@ -381,6 +411,14 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await reader_1.readexactly(12)
         await reader_2.readexactly(12)
 
+        runtime = self.gateway.devices["127.0.0.2"]
+        runtime.latest_device_state = {
+            "physical_valve_open": False,
+            "requested_valve_open": False,
+            "valve_transition": False,
+            "mode": "permanently_closed",
+            "mode_code": 0xC8,
+        }
         command = asyncio.create_task(
             self.gateway.handle_control_action(
                 {
@@ -403,6 +441,11 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["mode"], "automatic")
         self.assertEqual(state["mode_code"], 0xC7)
         self.assertEqual(state["mode_source"], "local_command_ack")
+        self.assertTrue(state["requested_valve_open"])
+        expected_at = datetime.fromisoformat(state["reopen_expected_at"])
+        remaining = (expected_at - datetime.now(timezone.utc)).total_seconds()
+        self.assertGreater(remaining, 58)
+        self.assertLessEqual(remaining, 60)
 
         reopen = asyncio.create_task(
             self.gateway.handle_control_action(
@@ -427,6 +470,60 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
         writer_2.close()
         await writer_1.wait_closed()
         await writer_2.wait_closed()
+
+    async def test_local_short_status_query_updates_live_state(self) -> None:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", self.gateway.listen_port, local_addr=("127.0.0.2", 0)
+        )
+        await reader.readexactly(12)
+        runtime = self.gateway.devices["127.0.0.2"]
+        runtime.inject_sequence = 0x88
+
+        query_task = asyncio.create_task(runtime.execute_status_query())
+        injected = await asyncio.wait_for(reader.readuntil(b"\xc1"), 1)
+        self.assertEqual(injected, STATUS_QUERY)
+        writer.write(STATUS_RESPONSE)
+        await writer.drain()
+
+        result = await asyncio.wait_for(query_task, 1)
+        self.assertTrue(result["device_state"]["physical_valve_open"])
+        self.assertTrue(runtime.latest_device_state["physical_valve_open"])
+        self.assertFalse(runtime.latest_device_state["valve_transition"])
+
+        writer.close()
+        await writer.wait_closed()
+
+    async def test_cloud_valve_commands_start_fast_tracking(self) -> None:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", self.gateway.listen_port, local_addr=("127.0.0.2", 0)
+        )
+        await reader.readexactly(12)
+        runtime = self.gateway.devices["127.0.0.2"]
+        runtime.latest_device_state = {
+            "physical_valve_open": True,
+            "requested_valve_open": True,
+            "mode": "automatic",
+        }
+
+        close = build_register_write(0x71, 0x20, 0x1A, b"\x00\xc8")
+        runtime.record_frame(runtime.current_session or "test", "cloud_to_device", close)
+        self.assertEqual(runtime.latest_device_state["mode"], "permanently_closed")
+        self.assertFalse(runtime.latest_device_state["requested_valve_open"])
+        self.assertTrue(runtime.latest_device_state["valve_transition"])
+
+        runtime.latest_device_state["physical_valve_open"] = False
+        approve = build_register_write(0x72, 0x30, 0x40, b"\x00")
+        runtime.record_frame(runtime.current_session or "test", "cloud_to_device", approve)
+        self.assertTrue(runtime.latest_device_state["requested_valve_open"])
+        expected_at = datetime.fromisoformat(
+            runtime.latest_device_state["reopen_expected_at"]
+        )
+        self.assertGreater(
+            (expected_at - datetime.now(timezone.utc)).total_seconds(), 58
+        )
+
+        writer.close()
+        await writer.wait_closed()
 
     def test_control_trust_is_limited_to_internal_networks(self) -> None:
         self.assertTrue(self.gateway.source_is_trusted_for_control("127.0.0.1"))

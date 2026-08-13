@@ -21,7 +21,7 @@ from typing import Any, Deque
 from urllib.parse import parse_qs, urlsplit
 
 
-VERSION = "0.4.6"
+VERSION = "0.4.7"
 TRUSTED_CONTROL_NETWORKS = tuple(
     ipaddress.ip_network(value)
     for value in ("127.0.0.0/8", "::1/128", "172.30.32.0/23")
@@ -467,13 +467,27 @@ def decode_frame(frame: bytes, direction: str) -> dict[str, Any]:
                     decoded["schedule"] = schedule
 
     elif command == 0x30:
-        decoded["message_type"] = (
-            "time_sync" if is_request and len(frame) == 16 else "time_sync_ack"
-        )
-        if is_request and len(frame) >= 16:
+        if is_request and len(frame) == 16:
+            decoded["message_type"] = "time_sync"
             epoch = int.from_bytes(frame[9:13], "little")
             decoded["device_local_epoch"] = epoch
             decoded["device_local_datetime"] = device_local_epoch(epoch)
+        elif is_request and len(frame) >= 12:
+            address = int.from_bytes(frame[4:8], "big")
+            length = frame[8]
+            data = frame[9:-3]
+            decoded.update(
+                {
+                    "message_type": "command_write_request",
+                    "write_address": address,
+                    "write_address_hex": f"0x{address:08x}",
+                    "write_length": length,
+                    "write_data_hex": data.hex(" "),
+                    "write_length_valid": length == len(data),
+                }
+            )
+        else:
+            decoded["message_type"] = "command_write_ack"
 
     elif command == 0x31:
         if is_request:
@@ -671,7 +685,9 @@ class Gateway:
         self.cloud_writer: asyncio.StreamWriter | None = None
         self.device_write_lock = asyncio.Lock()
         self.command_lock = asyncio.Lock()
+        self.session_replace_lock = asyncio.Lock()
         self.pending_commands: dict[tuple[int, int], asyncio.Future[dict[str, Any]]] = {}
+        self.valve_status_poll_task: asyncio.Task[None] | None = None
         self.inject_sequence = 0xF0
         self.recent_cloud_sequences: Deque[int] = deque(maxlen=64)
         self.last_cloud_write_monotonic = 0.0
@@ -1038,6 +1054,14 @@ class Gateway:
             if server:
                 server.close()
                 await server.wait_closed()
+        background_tasks: list[asyncio.Task[None]] = []
+        for runtime in (self, *self.devices.values()):
+            if runtime.valve_status_poll_task is not None:
+                runtime.valve_status_poll_task.cancel()
+                background_tasks.append(runtime.valve_status_poll_task)
+                runtime.valve_status_poll_task = None
+        if background_tasks:
+            await asyncio.gather(*background_tasks, return_exceptions=True)
         for runtime in self.devices.values():
             for writer in (runtime.device_writer, runtime.cloud_writer):
                 if writer is not None:
@@ -1121,6 +1145,7 @@ class Gateway:
             # local-only and does not override the physical valve bit.
             if (
                 not next_state.get("physical_valve_open")
+                and next_state.get("requested_valve_open") is True
                 and previous_state.get("reopen_expected_at")
             ):
                 next_state["reopen_expected_at"] = previous_state[
@@ -1134,6 +1159,8 @@ class Gateway:
             self.recent_cloud_sequences.append(int(decoded["sequence"]))
             self.last_cloud_write_monotonic = time.monotonic()
         self.update_shadow_from_frame(decoded, direction)
+        if direction == "cloud_to_device" and decoded.get("crc_valid"):
+            self.observe_cloud_valve_command(decoded)
 
         LOGGER.info(
             "frame %s cmd=%s seq=%s len=%d crc=%s",
@@ -1142,6 +1169,76 @@ class Gateway:
             decoded.get("sequence_hex", "unknown"),
             len(frame),
             "ok" if decoded.get("crc_valid") else "INVALID",
+        )
+
+    def observe_cloud_valve_command(self, decoded: dict[str, Any]) -> None:
+        """Apply the same fast transition tracking to official-cloud controls."""
+
+        state = dict(self.latest_device_state or {})
+        acknowledged_at = datetime.now(timezone.utc)
+        changed = False
+        mode = decoded.get("mode") if decoded.get("register_name") == "mode" else None
+        if mode in ("automatic", "permanently_closed", "permanently_open"):
+            previous_mode = state.get("mode")
+            state.update(
+                {
+                    "mode": mode,
+                    "mode_code": decoded.get("mode_code"),
+                    "mode_updated_at": acknowledged_at.isoformat(),
+                    "mode_source": "cloud_command",
+                }
+            )
+            if mode == "permanently_closed":
+                state["requested_valve_open"] = False
+                state.pop("reopen_expected_at", None)
+                state.pop("reopen_delay_seconds", None)
+            elif mode == "permanently_open":
+                state["requested_valve_open"] = True
+            elif (
+                previous_mode == "permanently_closed"
+                and state.get("physical_valve_open") is False
+            ):
+                state["requested_valve_open"] = True
+            if (
+                state.get("requested_valve_open") is True
+                and state.get("physical_valve_open") is False
+                and mode in ("automatic", "permanently_open")
+            ):
+                state["reopen_expected_at"] = (
+                    acknowledged_at + timedelta(seconds=60)
+                ).isoformat()
+                state["reopen_delay_seconds"] = 60
+            changed = True
+        elif (
+            decoded.get("command") == 0x30
+            and decoded.get("message_type") == "command_write_request"
+            and decoded.get("write_address") == 0x40
+            and decoded.get("write_length_valid")
+        ):
+            state.update(
+                {
+                    "requested_valve_open": True,
+                    "requested_valve_updated_at": acknowledged_at.isoformat(),
+                    "requested_valve_source": "cloud_command",
+                    "reopen_expected_at": (
+                        acknowledged_at + timedelta(seconds=60)
+                    ).isoformat(),
+                    "reopen_delay_seconds": 60,
+                }
+            )
+            changed = True
+        if not changed:
+            return
+        if "physical_valve_open" in state and "requested_valve_open" in state:
+            state["valve_transition"] = (
+                state["physical_valve_open"] != state["requested_valve_open"]
+            )
+        self.latest_device_state = state
+        self.schedule_valve_status_poll()
+        self.record_event(
+            "cloud_valve_command_observed",
+            mode=mode,
+            command=decoded.get("command_hex"),
         )
 
     @staticmethod
@@ -1188,18 +1285,32 @@ class Gateway:
         peer_info = writer.get_extra_info("peername")
         peer = str(peer_info[0]) if isinstance(peer_info, tuple) else str(peer_info)
 
-        if self.device_connected:
-            self.record_event("device_rejected", peer=peer, reason="another_device_is_active")
-            writer.close()
-            await writer.wait_closed()
-            return
-
-        self.device_connected = True
-        self.device_peer = peer
-        self.session_sequence += 1
-        session = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{self.session_sequence}"
-        self.current_session = session
-        self.device_writer = writer
+        async with self.session_replace_lock:
+            if self.device_connected:
+                replaced_session = self.current_session
+                previous_device_writer = self.device_writer
+                previous_cloud_writer = self.cloud_writer
+                self.record_event(
+                    "device_session_replaced",
+                    peer=peer,
+                    replaced_session=replaced_session,
+                )
+                for previous_writer in (previous_device_writer, previous_cloud_writer):
+                    if previous_writer is not None and previous_writer is not writer:
+                        previous_writer.close()
+                if self.valve_status_poll_task is not None:
+                    self.valve_status_poll_task.cancel()
+                    self.valve_status_poll_task = None
+                for future in self.pending_commands.values():
+                    if not future.done():
+                        future.set_exception(ConnectionError("device session replaced"))
+                self.pending_commands.clear()
+            self.device_connected = True
+            self.device_peer = peer
+            self.session_sequence += 1
+            session = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{self.session_sequence}"
+            self.current_session = session
+            self.device_writer = writer
         self.tune_socket(writer)
         self.record_event("device_connected", session=session, peer=peer)
 
@@ -1263,16 +1374,22 @@ class Gateway:
             self.record_event("session_closed", session=session, peer=peer)
             self.frame_extractors.pop((session, "device_to_cloud"), None)
             self.frame_extractors.pop((session, "cloud_to_device"), None)
-            self.device_connected = False
-            self.upstream_connected = False
-            self.device_peer = None
-            self.current_session = None
-            self.device_writer = None
-            self.cloud_writer = None
-            for future in self.pending_commands.values():
-                if not future.done():
-                    future.set_exception(ConnectionError("device session closed"))
-            self.pending_commands.clear()
+            # A newer connection from the same device may already own this
+            # runtime. Never let the superseded session clear the new one.
+            if self.current_session == session:
+                self.device_connected = False
+                self.upstream_connected = False
+                self.device_peer = None
+                self.current_session = None
+                self.device_writer = None
+                self.cloud_writer = None
+                if self.valve_status_poll_task is not None:
+                    self.valve_status_poll_task.cancel()
+                    self.valve_status_poll_task = None
+                for future in self.pending_commands.values():
+                    if not future.done():
+                        future.set_exception(ConnectionError("device session closed"))
+                self.pending_commands.clear()
 
     async def pipe_cloud_to_device(
         self,
@@ -1481,6 +1598,98 @@ class Gateway:
             finally:
                 self.pending_commands.pop(key, None)
 
+    async def execute_status_query(self) -> dict[str, Any]:
+        """Read the short live device status without waiting for the cloud poll."""
+
+        if self.device_writer is None or self.current_session is None or not self.device_connected:
+            raise ControlError(409, "device_not_connected")
+
+        async with self.command_lock:
+            sequence = self.next_injection_sequence()
+            frame = build_request(sequence, 0x31, b"\x00\x00\x00\x20\x10")
+            key = (0x31, sequence)
+            future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+            self.pending_commands[key] = future
+            try:
+                # A cloud request normally receives its response in well under a
+                # second. Avoid injecting into that small request/response window.
+                cloud_age = time.monotonic() - self.last_cloud_write_monotonic
+                if cloud_age < 0.35:
+                    await asyncio.sleep(0.35 - cloud_age)
+                async with self.device_write_lock:
+                    if self.device_writer is None:
+                        raise ControlError(409, "device_not_connected")
+                    self.record_frame(self.current_session, "gateway_to_device", frame)
+                    self.record_event(
+                        "local_status_query_sent",
+                        session=self.current_session,
+                        sequence=f"0x{sequence:02x}",
+                    )
+                    self.device_writer.write(frame)
+                    await self.device_writer.drain()
+                    try:
+                        response = await asyncio.wait_for(
+                            asyncio.shield(future),
+                            timeout=float(self.config["command_timeout_seconds"]),
+                        )
+                    except TimeoutError as err:
+                        raise ControlError(504, "device_status_timeout") from err
+                decoded = response.get("decoded", {})
+                if (
+                    decoded.get("message_type") != "status_response"
+                    or not isinstance(decoded.get("device_state"), dict)
+                ):
+                    raise ControlError(502, "invalid_device_status_response")
+                return {
+                    "ok": True,
+                    "command": "0x31",
+                    "device_state": decoded["device_state"],
+                }
+            finally:
+                self.pending_commands.pop(key, None)
+
+    def schedule_valve_status_poll(self) -> None:
+        """Actively follow a locally requested valve transition to completion."""
+
+        if self.valve_status_poll_task is not None:
+            self.valve_status_poll_task.cancel()
+        self.valve_status_poll_task = asyncio.create_task(
+            self.poll_valve_status(), name="evodnik-valve-status-poll"
+        )
+
+    async def poll_valve_status(self) -> None:
+        """Poll more frequently while the valve is expected to move."""
+
+        started = time.monotonic()
+        try:
+            for delay in (2, 7, 12, 17, 25, 40, 55, 65, 75, 90):
+                await asyncio.sleep(max(0.0, started + delay - time.monotonic()))
+                try:
+                    await self.execute_status_query()
+                except ControlError as err:
+                    self.record_event(
+                        "local_status_poll_failed",
+                        status=err.status,
+                        reason=err.reason,
+                    )
+                    if err.status == 409:
+                        return
+                    continue
+                state = self.latest_device_state or {}
+                physical = state.get("physical_valve_open")
+                requested = state.get("requested_valve_open")
+                if physical is not None and requested is not None and physical == requested:
+                    self.record_event(
+                        "local_valve_transition_confirmed",
+                        physical_valve_open=physical,
+                    )
+                    return
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if self.valve_status_poll_task is asyncio.current_task():
+                self.valve_status_poll_task = None
+
     async def refresh_configuration_snapshot(self) -> dict[str, Any]:
         """Actively read configuration, mode intervals and weekly schedules."""
 
@@ -1602,6 +1811,8 @@ class Gateway:
             # driven; only the requested position is safe to infer for the two
             # permanent modes.
             state = dict(self.latest_device_state or {})
+            previous_mode = state.get("mode")
+            acknowledged_at = datetime.now(timezone.utc)
             state.update(
                 {
                     "mode_code": modes[mode],
@@ -1612,13 +1823,31 @@ class Gateway:
             )
             if mode == "permanently_closed":
                 state["requested_valve_open"] = False
+                state.pop("reopen_expected_at", None)
+                state.pop("reopen_delay_seconds", None)
             elif mode == "permanently_open":
                 state["requested_valve_open"] = True
+            elif (
+                mode == "automatic"
+                and previous_mode == "permanently_closed"
+                and state.get("physical_valve_open") is False
+            ):
+                state["requested_valve_open"] = True
+            if (
+                state.get("requested_valve_open") is True
+                and state.get("physical_valve_open") is False
+                and mode in ("automatic", "permanently_open")
+            ):
+                state["reopen_expected_at"] = (
+                    acknowledged_at + timedelta(seconds=60)
+                ).isoformat()
+                state["reopen_delay_seconds"] = 60
             if "physical_valve_open" in state and "requested_valve_open" in state:
                 state["valve_transition"] = (
                     state["physical_valve_open"] != state["requested_valve_open"]
                 )
             self.latest_device_state = state
+            self.schedule_valve_status_poll()
             result["device_state"] = state
             self.record_event(
                 "local_mode_acknowledged",
@@ -1645,6 +1874,7 @@ class Gateway:
             if "physical_valve_open" in state:
                 state["valve_transition"] = not state["physical_valve_open"]
             self.latest_device_state = state
+            self.schedule_valve_status_poll()
             result["device_state"] = state
             self.record_event("local_open_acknowledged")
             return result

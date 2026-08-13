@@ -129,7 +129,7 @@ class EvodnikReopenExpectedSensor(EvodnikEntity, SensorEntity):
         if not isinstance(value, str):
             return None
         expected = dt_util.parse_datetime(value)
-        if expected is None or expected <= dt_util.utcnow():
+        if expected is None:
             return None
         if self.coordinator.device_state.get("physical_valve_open") is True:
             return None

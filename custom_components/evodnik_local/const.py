@@ -6,7 +6,7 @@ from datetime import timedelta
 
 DOMAIN = "evodnik_local"
 DEFAULT_PORT = 10063
-DEFAULT_SCAN_INTERVAL = timedelta(seconds=10)
+DEFAULT_SCAN_INTERVAL = timedelta(seconds=2)
 
 CONF_LEGACY_ENTITY_ID = "legacy_entity_id"
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## eVodnik Local 0.2.11 / Gateway 0.4.7
+
+- Gateway po lokálním povelu aktivně čte krátký stav zařízení, takže skutečné
+  dokončení pohybu ventilu už není závislé na přibližně minutovém dotazu cloudu.
+- Návrat z režimu Trvale zavřená voda a režim Trvale otevřená voda založí
+  60sekundový odpočet ihned po potvrzení povelu zařízením.
+- Čas očekávaného otevření zůstane viditelný až do skutečného potvrzení otevřené
+  polohy, a to i pokud se ventil o několik sekund opozdí.
+- Stejné rychlé sledování se aktivuje i pro povely zachycené z oficiálního cloudu
+  a integrace přebírá nové odpovědi gateway každé 2 sekundy.
+- Nové TCP spojení stejného zařízení bezpečně nahradí starou mrtvou relaci, takže
+  gateway už nezůstane ve smyčce `another_device_is_active`.
+
 ## eVodnik Local 0.2.10 / Gateway 0.4.6
 
 - Odkaz `Navštívit` používá skutečnou interní URL aktuální instance Home

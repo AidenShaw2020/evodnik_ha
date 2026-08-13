@@ -1,6 +1,6 @@
 name: "eVodnik Gateway"
 description: "Local TCP gateway, optional cloud proxy and guarded API for eVodnik"
-version: "0.4.6"
+version: "0.4.7"
 slug: "evodnik_gateway"
 url: "https://github.com/AidenShaw2020/evodnik_ha"
 init: false

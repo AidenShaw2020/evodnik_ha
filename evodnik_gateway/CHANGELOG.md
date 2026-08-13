@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.7
+
+- Actively poll the device's short live status after a local valve/mode command,
+  removing the dependency on the official cloud's roughly minute-long polling
+  interval for final valve position.
+- Start the 60-second reopen timestamp immediately when returning from
+  permanently closed mode or selecting permanently open mode.
+- Apply fast valve transition tracking to matching official-cloud commands too.
+- Replace a stale TCP session when the same device reconnects instead of
+  rejecting the valid new connection indefinitely.
+
 ## 0.4.6
 
 - Actively read the main configuration, temporary-mode intervals and weekly
