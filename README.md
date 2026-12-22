@@ -108,6 +108,8 @@ pro možnost návratu bez gateway.
 
 ## Ruční instalace
 
+Po přidání obou ZIPů do dist/ spusťte `python package_dist.py --update` a poté `python package_dist.py`. MIT se přidá přímo do instalované složky. Pro grafiku platí samostatná práva jejích vlastníků.
+
 Hotové archivy jsou v adresáři [`dist`](dist/):
 
 - `evodnik_gateway_addon_0.4.7.zip` – add-on pro ruční instalaci;
