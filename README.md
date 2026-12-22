@@ -108,8 +108,6 @@ pro možnost návratu bez gateway.
 
 ## Ruční instalace
 
-Po přidání obou ZIPů do dist/ spusťte `python package_dist.py --update` a poté `python package_dist.py`. MIT se přidá přímo do instalované složky. Pro grafiku platí samostatná práva jejích vlastníků.
-
 Hotové archivy jsou v adresáři [`dist`](dist/):
 
 - `evodnik_gateway_addon_0.4.7.zip` – add-on pro ruční instalaci;
@@ -171,3 +169,14 @@ Aktuální vydání prochází 23 testy gateway a 7 testy integrace.
 Zdrojový kód je poskytován pod licencí MIT. Název a grafické podklady eVodnik
 patří příslušným vlastníkům. Ikona a logo pocházejí z
 [Home Assistant Brands PR #8682](https://github.com/home-assistant/brands/pull/8682).
+
+## Kontrola distribuce
+
+Pro instalaci ze zdrojů je kopie MIT přímo v obou komponentách. Dockerfile
+v aktuální větvi ji přidává do `/usr/share/licenses/evodnik_gateway/LICENSE`.
+Historické ZIPy mají licenci v instalační složce. Dřívější Dockerfile ji do
+obrazu nekopírují.
+
+Po přidání ZIPů do `dist/` spusťte `python package_dist.py --update` a poté
+`python package_dist.py`. Při změně licence aktualizujte také její kopie
+v obou komponentách. Grafika má samostatné podmínky.

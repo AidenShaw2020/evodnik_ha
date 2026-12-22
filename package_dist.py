@@ -10,6 +10,12 @@ def normalize_eol(data):
 
 
 license_data = normalize_eol((root / "LICENSE").read_bytes())
+for source_dir in (root / "evodnik_gateway", root / "custom_components" / "evodnik_local"):
+    if normalize_eol((source_dir / "LICENSE").read_bytes()) != license_data:
+        raise ValueError(f"License mismatch in {source_dir}")
+copy_rule = "COPY LICENSE /usr/share/licenses/evodnik_gateway/LICENSE"
+if copy_rule not in (root / "evodnik_gateway" / "Dockerfile").read_text().splitlines():
+    raise ValueError("Gateway image must include the MIT license")
 dist = root / "dist"
 update = sys.argv[1:] == ["--update"]
 lines = []
