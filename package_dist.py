@@ -5,7 +5,11 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parent
-license_data = (root / "LICENSE").read_bytes()
+def normalize_eol(data):
+    return data.replace(b"\r\n", b"\n")
+
+
+license_data = normalize_eol((root / "LICENSE").read_bytes())
 dist = root / "dist"
 update = sys.argv[1:] == ["--update"]
 lines = []
@@ -17,7 +21,7 @@ for path in sorted(dist.glob("*.zip")):
         archive.getinfo(folder + ("config.yaml" if gateway else "manifest.json"))
         if update and member not in archive.namelist():
             archive.writestr(zipfile.ZipInfo(member), license_data)
-        if archive.namelist().count(member) != 1 or archive.read(member) != license_data or archive.testzip():
+        if archive.namelist().count(member) != 1 or normalize_eol(archive.read(member)) != license_data or archive.testzip():
             raise ValueError(path)
     lines.append(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name)
 if not lines:
